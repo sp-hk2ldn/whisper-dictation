@@ -366,10 +366,11 @@ to be re-granted for temporary DerivedData builds.
 
 **Dictation mode.** Choose **Push to talk** or **Tap to toggle** in the menu bar.
 The app saves your choice in the `dictationMode` user default. **Push to talk**
-is the default. In **Tap to toggle**, tap the hotkey or the Codex Micro's
-microphone key once to start and again to stop. Tap during transcription to
-start the next recording. Choose **Cancel** in the menu to stop a recording
-without transcribing it.
+is the default. In **Tap to toggle**, press the hotkey once to start and again to
+stop. The Codex Micro's microphone key does the same when the hotkey is set to
+F18 in Settings. Press during transcription to start the next recording.
+Changing the mode while recording stops that recording and transcribes it.
+Choose **Cancel** in the menu to stop a recording without transcribing it.
 
 Microphone capture can overlap transcription and insertion. The audio engine stays
 warm while the queue is active, discards audio between shortcut holds, and stops

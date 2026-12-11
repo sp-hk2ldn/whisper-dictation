@@ -177,6 +177,7 @@ private struct DictationMenuContent: View {
         VStack(spacing: 0) {
             DictationMenuPopoverContent(
                 phase: coordinator.phase,
+                mode: runtime.dictationMode,
                 recoveryText: coordinator.recoveryText,
                 actions: DictationUIActions(
                     cancel: { await runtime.cancel() },
@@ -187,7 +188,7 @@ private struct DictationMenuContent: View {
                 )
             )
 
-            DictationModeControls(runtime: runtime, phase: coordinator.phase)
+            DictationModeControls(runtime: runtime)
 
             RecentDictationsView(history: runtime.history) { id in
                 runtime.copyDictation(id: id)
@@ -210,7 +211,6 @@ private struct DictationMenuContent: View {
 
 private struct DictationModeControls: View {
     @ObservedObject var runtime: DictationRuntime
-    let phase: DictationSessionCoordinator.Phase
 
     private static let rowSpacing: CGFloat = 8
     private static let horizontalInset: CGFloat = 12
@@ -228,10 +228,6 @@ private struct DictationModeControls: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .accessibilityLabel("Dictation mode")
-            .disabled(phase == .recording)
-            Text(instruction)
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, Self.horizontalInset)
         .padding(.bottom, Self.bottomInset)
@@ -243,16 +239,6 @@ private struct DictationModeControls: View {
             get: { runtime.dictationMode },
             set: { runtime.setDictationMode($0) }
         )
-    }
-
-    private var instruction: String {
-        let hotkey = runtime.hotkeyChord.title
-        return switch runtime.dictationMode {
-        case .pushToTalk:
-            "Hold \(hotkey) to record. Release to transcribe."
-        case .tapToToggle:
-            "Tap \(hotkey) to start. Tap again to transcribe."
-        }
     }
 }
 
