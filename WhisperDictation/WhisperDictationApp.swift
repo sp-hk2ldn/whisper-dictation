@@ -1,3 +1,10 @@
+//
+//  WhisperDictationApp.swift
+//  WhisperDictation
+//
+//  Created by Stephen Parker on 11/12/2026.
+//
+
 import AppKit
 import SwiftUI
 import WhisperDictationFeature
@@ -180,6 +187,8 @@ private struct DictationMenuContent: View {
                 )
             )
 
+            DictationModeControls(runtime: runtime, phase: coordinator.phase)
+
             RecentDictationsView(history: runtime.history) { id in
                 runtime.copyDictation(id: id)
             }
@@ -195,6 +204,54 @@ private struct DictationMenuContent: View {
                     .padding(10)
                     .frame(maxWidth: 300, alignment: .leading)
             }
+        }
+    }
+}
+
+private struct DictationModeControls: View {
+    @ObservedObject var runtime: DictationRuntime
+    let phase: DictationSessionCoordinator.Phase
+
+    private static let rowSpacing: CGFloat = 8
+    private static let horizontalInset: CGFloat = 12
+    private static let bottomInset: CGFloat = 8
+    private static let menuWidth: CGFloat = 300
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            Divider()
+            Picker("Dictation mode", selection: modeSelection) {
+                ForEach(DictationMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Dictation mode")
+            .disabled(phase == .recording)
+            Text(instruction)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, Self.horizontalInset)
+        .padding(.bottom, Self.bottomInset)
+        .frame(width: Self.menuWidth)
+    }
+
+    private var modeSelection: Binding<DictationMode> {
+        Binding(
+            get: { runtime.dictationMode },
+            set: { runtime.setDictationMode($0) }
+        )
+    }
+
+    private var instruction: String {
+        let hotkey = runtime.hotkeyChord.title
+        return switch runtime.dictationMode {
+        case .pushToTalk:
+            "Hold \(hotkey) to record. Release to transcribe."
+        case .tapToToggle:
+            "Tap \(hotkey) to start. Tap again to transcribe."
         }
     }
 }

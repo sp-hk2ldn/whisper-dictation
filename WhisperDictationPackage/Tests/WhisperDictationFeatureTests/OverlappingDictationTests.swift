@@ -1,3 +1,10 @@
+//
+//  OverlappingDictationTests.swift
+//  WhisperDictationFeatureTests
+//
+//  Created by Stephen Parker on 11/12/2026.
+//
+
 import Foundation
 import Testing
 @testable import WhisperDictationFeature
@@ -65,6 +72,56 @@ struct OverlappingDictationTests {
         #expect(rig.coordinator.phase == .idle)
         #expect(rig.coordinator.pendingCount == 0)
         #expect(await rig.targets.retainedCount == 0)
+    }
+
+    @Test
+    func tapToToggleRecordsDuringInsertionAndPreservesOrder() async throws {
+        let rig = OverlapRig()
+        var gesture = HotkeyGesture(mode: .tapToToggle)
+
+        try #require(Self.tap(&gesture) == .begin)
+        let firstID = try #require(await rig.coordinator.beginDictation())
+        try #require(Self.tap(&gesture) == .finish)
+        let firstJob = try #require(rig.coordinator.enqueueRecording(sessionID: firstID))
+        await rig.inserter.entered.wait()
+
+        let secondID: UUID
+        let recordingPhase: DictationSessionCoordinator.Phase
+        let secondJob: Task<DictationSessionCoordinator.SessionTimings?, Never>
+        do {
+            try #require(Self.tap(&gesture) == .begin)
+            secondID = try #require(await rig.coordinator.beginDictation())
+            recordingPhase = rig.coordinator.phase
+            try #require(Self.tap(&gesture) == .finish)
+            secondJob = try #require(rig.coordinator.enqueueRecording(sessionID: secondID))
+        } catch {
+            await rig.inserter.proceed.open()
+            throw error
+        }
+
+        await rig.inserter.proceed.open()
+        _ = await firstJob.value
+        _ = await secondJob.value
+
+        let actual = (
+            recordingPhase,
+            await rig.inserter.texts,
+            rig.coordinator.lastInsertionID,
+            rig.coordinator.phase
+        )
+        let expected = (
+            DictationSessionCoordinator.Phase.recording,
+            ["phrase 1", "phrase 2"],
+            Optional(secondID),
+            DictationSessionCoordinator.Phase.idle
+        )
+        #expect(actual == expected)
+    }
+
+    private static func tap(_ gesture: inout HotkeyGesture) -> HotkeyGesture.Command? {
+        let command = gesture.receive(.pressed)
+        _ = gesture.receive(.released)
+        return command
     }
 
     @Test func cancellationDiscardsQueuedAudioAndAllowsFreshCapture() async {
