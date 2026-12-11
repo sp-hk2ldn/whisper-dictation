@@ -16,6 +16,12 @@ struct OverlappingDictationTests {
         let insertions: [String]
     }
 
+    private struct QueuedRecording {
+        let gesture: HotkeyGesture
+        let sessionID: UUID
+        let job: Task<DictationSessionCoordinator.SessionTimings?, Never>
+    }
+
     @Test
     func recordsTranscriptReturnedAfterCancellationWithoutInsertingIt() async throws {
         let expectedText = "  Keep this too.\n"
@@ -74,52 +80,61 @@ struct OverlappingDictationTests {
         #expect(await rig.targets.retainedCount == 0)
     }
 
-    @Test
+    @Test(.timeLimit(.minutes(1)))
     func tapToToggleRecordsDuringInsertionAndPreservesOrder() async throws {
         let rig = OverlapRig()
         let gesture = HotkeyGesture(mode: .tapToToggle)
+        let first = try await recordPhraseViaTwoTaps(gesture, coordinator: rig.coordinator)
 
-        let firstBegin = Self.tap(gesture)
-        try #require(firstBegin.command == .begin)
-        let firstID = try #require(await rig.coordinator.beginDictation())
-        let firstFinish = Self.tap(firstBegin.gesture)
-        try #require(firstFinish.command == .finish)
-        let firstJob = try #require(rig.coordinator.enqueueRecording(sessionID: firstID))
-        await rig.inserter.entered.wait()
+        await withTaskCancellationHandler {
+            await rig.inserter.entered.wait()
+        } onCancel: {
+            Task { await rig.inserter.entered.open() }
+        }
 
-        let secondID: UUID
-        let recordingPhase: DictationSessionCoordinator.Phase
-        let secondJob: Task<DictationSessionCoordinator.SessionTimings?, Never>
+        let second: QueuedRecording
         do {
-            let secondBegin = Self.tap(firstFinish.gesture)
-            try #require(secondBegin.command == .begin)
-            secondID = try #require(await rig.coordinator.beginDictation())
-            recordingPhase = rig.coordinator.phase
-            let secondFinish = Self.tap(secondBegin.gesture)
-            try #require(secondFinish.command == .finish)
-            secondJob = try #require(rig.coordinator.enqueueRecording(sessionID: secondID))
+            try Task.checkCancellation()
+            second = try await recordPhraseViaTwoTaps(first.gesture, coordinator: rig.coordinator)
         } catch {
             await rig.inserter.proceed.open()
             throw error
         }
 
         await rig.inserter.proceed.open()
-        _ = await firstJob.value
-        _ = await secondJob.value
+        _ = await first.job.value
+        _ = await second.job.value
 
         let actual = (
-            recordingPhase,
             await rig.inserter.texts,
             rig.coordinator.lastInsertionID,
             rig.coordinator.phase
         )
         let expected = (
-            DictationSessionCoordinator.Phase.recording,
             ["phrase 1", "phrase 2"],
-            Optional(secondID),
+            Optional(second.sessionID),
             DictationSessionCoordinator.Phase.idle
         )
         #expect(actual == expected)
+    }
+
+    private func recordPhraseViaTwoTaps(
+        _ gesture: HotkeyGesture,
+        coordinator: DictationSessionCoordinator
+    ) async throws -> QueuedRecording {
+        let begin = Self.tap(gesture)
+        try #require(begin.command == .begin)
+        let sessionID = try #require(await coordinator.beginDictation())
+        let expectedPhase = DictationSessionCoordinator.Phase.recording
+        try #require(coordinator.phase == expectedPhase)
+        let finish = Self.tap(begin.gesture)
+        try #require(finish.command == .finish)
+        let job = try #require(coordinator.enqueueRecording(sessionID: sessionID))
+        return QueuedRecording(
+            gesture: finish.gesture,
+            sessionID: sessionID,
+            job: job
+        )
     }
 
     private static func tap(_ gesture: HotkeyGesture) -> HotkeyGestureStep {

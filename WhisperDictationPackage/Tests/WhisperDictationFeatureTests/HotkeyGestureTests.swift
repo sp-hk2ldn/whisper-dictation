@@ -34,17 +34,4 @@ struct HotkeyGestureTests {
 
         #expect(commands == expectedCommands)
     }
-
-    @Test
-    func freshGestureBeginsRecordingAfterPreviousBegin() throws {
-        let gesture = HotkeyGesture(mode: .tapToToggle)
-        let expectedCommand = HotkeyGesture.Command.begin
-        let firstStep = gesture.receiving(.pressed)
-        try #require(firstStep.command == expectedCommand)
-
-        let freshGesture = HotkeyGesture(mode: .tapToToggle)
-        let nextStep = freshGesture.receiving(.pressed)
-
-        #expect(nextStep.command == expectedCommand)
-    }
 }

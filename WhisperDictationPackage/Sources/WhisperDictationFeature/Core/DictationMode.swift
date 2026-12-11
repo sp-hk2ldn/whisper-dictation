@@ -10,13 +10,6 @@ public enum DictationMode: String, CaseIterable, Identifiable, Sendable {
     case tapToToggle
 
     public var id: Self { self }
-
-    public var title: String {
-        switch self {
-        case .pushToTalk: "Push to talk"
-        case .tapToToggle: "Tap to toggle"
-        }
-    }
 }
 
 struct HotkeyGesture {
