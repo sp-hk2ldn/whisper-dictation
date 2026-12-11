@@ -1,3 +1,10 @@
+//
+//  FloatingDictationStatus.swift
+//  WhisperDictationFeature
+//
+//  Created by Stephen Parker on 11/12/2026.
+//
+
 import AppKit
 import AVFoundation
 import Combine
@@ -147,14 +154,28 @@ private struct FloatingDictationStatus: View {
     private var detail: String {
         if showsCompletion && isReady { return "Text added at your cursor" }
         return switch coordinator.phase {
-        case .idle: isReady ? "Hold \(runtime.hotkeyChord.title) to speak" : "Open the menu bar for details"
+        case .idle: isReady ? idleInstruction : "Open the menu bar for details"
         case .recording: coordinator.pendingCount > 0
-            ? "Recording · \(coordinator.pendingCount) processing" : "Release shortcut to finish"
+            ? "Recording · \(coordinator.pendingCount) processing" : finishInstruction
         case .transcribing: "Processing on your Mac"
         case .inserting: "Adding text at your cursor"
         case .needsRecovery: coordinator.recoveryCopied ? "Paste it wherever you need" : "Open the menu bar to copy"
         case .failed: coordinator.failureDiagnostic?.contains("emptyTranscript") == true
             ? "One phrase returned no text" : "Open the menu bar for details"
+        }
+    }
+
+    private var idleInstruction: String {
+        switch runtime.dictationMode {
+        case .pushToTalk: "Hold \(runtime.hotkeyChord.title) to speak"
+        case .tapToToggle: "Press \(runtime.hotkeyChord.title) to start"
+        }
+    }
+
+    private var finishInstruction: String {
+        switch runtime.dictationMode {
+        case .pushToTalk: "Release shortcut to finish"
+        case .tapToToggle: "Press shortcut again to finish"
         }
     }
 

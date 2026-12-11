@@ -1,3 +1,10 @@
+//
+//  WhisperDictationApp.swift
+//  WhisperDictation
+//
+//  Created by Stephen Parker on 11/12/2026.
+//
+
 import AppKit
 import SwiftUI
 import WhisperDictationFeature
@@ -170,6 +177,7 @@ private struct DictationMenuContent: View {
         VStack(spacing: 0) {
             DictationMenuPopoverContent(
                 phase: coordinator.phase,
+                mode: runtime.dictationMode,
                 recoveryText: coordinator.recoveryText,
                 actions: DictationUIActions(
                     cancel: { await runtime.cancel() },
@@ -179,6 +187,12 @@ private struct DictationMenuContent: View {
                     quit: { runtime.quit() }
                 )
             )
+
+            DictationModeControls(runtime: runtime)
+
+            RecentDictationsView(history: runtime.history) { id in
+                runtime.copyDictation(id: id)
+            }
 
             MicroLightingControls(lighting: runtime.microLighting)
 
@@ -192,6 +206,39 @@ private struct DictationMenuContent: View {
                     .frame(maxWidth: 300, alignment: .leading)
             }
         }
+    }
+}
+
+private struct DictationModeControls: View {
+    @ObservedObject var runtime: DictationRuntime
+
+    private static let rowSpacing: CGFloat = 8
+    private static let horizontalInset: CGFloat = 12
+    private static let bottomInset: CGFloat = 8
+    private static let menuWidth: CGFloat = 300
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            Divider()
+            Picker("Dictation mode", selection: modeSelection) {
+                ForEach(DictationMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Dictation mode")
+        }
+        .padding(.horizontal, Self.horizontalInset)
+        .padding(.bottom, Self.bottomInset)
+        .frame(width: Self.menuWidth)
+    }
+
+    private var modeSelection: Binding<DictationMode> {
+        Binding(
+            get: { runtime.dictationMode },
+            set: { runtime.setDictationMode($0) }
+        )
     }
 }
 

@@ -1,3 +1,10 @@
+//
+//  DictationSettingsView.swift
+//  WhisperDictationFeature
+//
+//  Created by Stephen Parker on 11/12/2026.
+//
+
 @preconcurrency import AppKit
 import Carbon
 import SwiftUI
@@ -12,7 +19,7 @@ public struct DictationSettingsView: View {
 
     public var body: some View {
         Form {
-            LabeledContent("Push-to-talk shortcut") {
+            LabeledContent("Dictation shortcut") {
                 Button {
                     if shortcutRecorder.isRecording {
                         shortcutRecorder.cancel()

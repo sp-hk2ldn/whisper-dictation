@@ -1,3 +1,10 @@
+//
+//  DictationStatusUI.swift
+//  WhisperDictationFeature
+//
+//  Created by Stephen Parker on 11/12/2026.
+//
+
 import SwiftUI
 
 /// UI actions are supplied by the application layer so this package's views do
@@ -29,15 +36,18 @@ public struct DictationUIActions {
 /// panel activation policy; this view deliberately has no focusable inputs.
 public struct DictationStatusHUDContent: View {
     public let phase: DictationSessionCoordinator.Phase
+    public let mode: DictationMode
     public let recoveryText: String?
     public let actions: DictationUIActions
 
     public init(
         phase: DictationSessionCoordinator.Phase,
+        mode: DictationMode,
         recoveryText: String? = nil,
         actions: DictationUIActions = .init()
     ) {
         self.phase = phase
+        self.mode = mode
         self.recoveryText = recoveryText
         self.actions = actions
     }
@@ -99,7 +109,7 @@ public struct DictationStatusHUDContent: View {
     }
 
     private var status: DictationStatus {
-        DictationStatus(phase: phase)
+        DictationStatus(phase: phase, mode: mode)
     }
 
     private func run(_ action: @escaping @MainActor () async -> Void) {
@@ -113,15 +123,18 @@ public struct DictationStatusHUDContent: View {
 /// the application can present either surface without changing session state.
 public struct DictationMenuPopoverContent: View {
     public let phase: DictationSessionCoordinator.Phase
+    public let mode: DictationMode
     public let recoveryText: String?
     public let actions: DictationUIActions
 
     public init(
         phase: DictationSessionCoordinator.Phase,
+        mode: DictationMode,
         recoveryText: String? = nil,
         actions: DictationUIActions = .init()
     ) {
         self.phase = phase
+        self.mode = mode
         self.recoveryText = recoveryText
         self.actions = actions
     }
@@ -130,6 +143,7 @@ public struct DictationMenuPopoverContent: View {
         VStack(alignment: .leading, spacing: 10) {
             DictationStatusHUDContent(
                 phase: phase,
+                mode: mode,
                 recoveryText: recoveryText,
                 actions: actions
             )
@@ -165,17 +179,23 @@ private struct DictationStatus {
     let tint: Color
     let canCancel: Bool
 
-    init(phase: DictationSessionCoordinator.Phase) {
+    init(phase: DictationSessionCoordinator.Phase, mode: DictationMode) {
         switch phase {
         case .idle:
             title = "Ready"
-            detail = "Hold your dictation shortcut to speak."
+            detail = switch mode {
+            case .pushToTalk: "Hold your dictation shortcut to speak."
+            case .tapToToggle: "Press your dictation shortcut to start speaking."
+            }
             symbolName = "mic"
             tint = .secondary
             canCancel = false
         case .recording:
             title = "Recording"
-            detail = "Release the shortcut when you are finished."
+            detail = switch mode {
+            case .pushToTalk: "Release the shortcut when you are finished."
+            case .tapToToggle: "Press the shortcut again when you are finished."
+            }
             symbolName = "record.circle.fill"
             tint = .red
             canCancel = true

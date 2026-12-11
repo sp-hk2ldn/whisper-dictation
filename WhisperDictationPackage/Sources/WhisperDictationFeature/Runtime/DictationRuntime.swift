@@ -1,3 +1,10 @@
+//
+//  DictationRuntime.swift
+//  WhisperDictationFeature
+//
+//  Created by Stephen Parker on 11/12/2026.
+//
+
 import AppKit
 @preconcurrency import AVFoundation
 import Carbon
@@ -36,13 +43,22 @@ public final class DictationRuntime: ObservableObject {
         case failed
     }
 
+    private struct RecordingStart {
+        let id: UUID
+        let task: Task<UUID?, Never>
+    }
+
+    private static let dictationModeKey = "dictationMode"
+
     @Published public private(set) var lastError: String?
     @Published public private(set) var modelReadiness: ModelReadiness
     @Published public private(set) var hotkeyChord: HotkeyChord
+    @Published public private(set) var dictationMode: DictationMode
     @Published public private(set) var accessibilityGranted: Bool
     @Published public private(set) var microphoneAuthorization: AVAuthorizationStatus
 
     public let coordinator: DictationSessionCoordinator
+    public let history: DictationHistory
     public let microLighting: CodexMicroLighting
     private var microLightingSubscription: AnyCancellable?
 
@@ -54,8 +70,9 @@ public final class DictationRuntime: ObservableObject {
     private let runSmokeOnce: Bool
     private let smokeStatusURL: URL?
 
-    private var hotkeyHeld = false
-    private var beginTask: Task<UUID?, Never>?
+    private var hotkeyGesture: HotkeyGesture
+    private var recordingGeneration = UUID()
+    private var recordingStart: RecordingStart?
     private var captureHandoff: Task<Void, Never>?
 
     public init() {
@@ -87,10 +104,16 @@ public final class DictationRuntime: ObservableObject {
 
         let transcriber = WhisperKitTranscriber()
         let insertion = MacTextInsertionService()
+        let history = DictationHistory(
+            fileURL: deterministicSmoke
+                ? URL.temporaryDirectory.appending(path: "whisper-dictation-smoke-history.json")
+                : DictationHistory.defaultFileURL
+        )
 
         self.audio = audio
         self.transcriber = transcriber
         self.insertion = insertion
+        self.history = history
         runSmokeOnce = deterministicSmoke
             && arguments.contains("--smoke-run-once")
         smokeStatusURL = smokeStatusPath.map(URL.init(fileURLWithPath:))
@@ -99,13 +122,15 @@ public final class DictationRuntime: ObservableObject {
             transcriber: transcriber,
             targets: insertion,
             inserter: insertion,
-            copyRecovery: { text in
-                NSPasteboard.general.clearContents()
-                return NSPasteboard.general.setString(text, forType: .string)
-            }
+            copyRecovery: Self.copyToPasteboard,
+            record: history.add
         )
 
         let defaults = UserDefaults.standard
+        let mode = defaults.string(forKey: Self.dictationModeKey)
+            .flatMap(DictationMode.init(rawValue:)) ?? .pushToTalk
+        dictationMode = mode
+        hotkeyGesture = HotkeyGesture(mode: mode)
         if
             let keyCode = defaults.object(forKey: "hotkeyKeyCode")
                 as? NSNumber,
@@ -162,8 +187,7 @@ public final class DictationRuntime: ObservableObject {
     public func stop() {
         microLightingSubscription = nil
         microLighting.stop()
-        beginTask?.cancel()
-        beginTask = nil
+        resetHotkeyRecording()
         hotkey.unregister()
         Task {
             await coordinator.cancelDictation()
@@ -190,6 +214,20 @@ public final class DictationRuntime: ObservableObject {
         }
         try? registerHotkey()
         lastError = validationMessage
+    }
+
+    public func setDictationMode(_ mode: DictationMode) {
+        let previousMode = dictationMode
+        guard mode != previousMode else { return }
+        if recordingStart != nil {
+            finishHotkeyRecording()
+            writeLastSessionDiagnostic(
+                "mode-changed from=\(previousMode.rawValue) to=\(mode.rawValue) finished-recording"
+            )
+        }
+        UserDefaults.standard.set(mode.rawValue, forKey: Self.dictationModeKey)
+        dictationMode = mode
+        hotkeyGesture = HotkeyGesture(mode: mode)
     }
 
     private func applyHotkeyChord(_ chord: HotkeyChord) {
@@ -236,19 +274,40 @@ public final class DictationRuntime: ObservableObject {
     }
 
     public func cancel() async {
-        hotkeyHeld = false
-        beginTask?.cancel()
-        beginTask = nil
+        resetHotkeyRecording()
         await coordinator.cancelDictation()
         lastError = nil
     }
 
+    private func resetHotkeyRecording() {
+        hotkeyGesture = HotkeyGesture(mode: dictationMode)
+        recordingGeneration = UUID()
+        recordingStart?.task.cancel()
+        recordingStart = nil
+    }
+
     public func copyRecoveryText() {
         guard let text = coordinator.recoveryText, !text.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        guard NSPasteboard.general.setString(text, forType: .string) else { return }
+        guard Self.copyToPasteboard(text) else { return }
         coordinator.dismissOutcome()
         lastError = nil
+    }
+
+    public func copyLastDictation() {
+        guard let entry = history.entries.first else { return }
+        _ = Self.copyToPasteboard(entry.text)
+    }
+
+    @discardableResult
+    public func copyDictation(id: UUID) -> Bool {
+        guard let entry = history.entries.first(where: { $0.id == id }) else { return false }
+        return Self.copyToPasteboard(entry.text)
+    }
+
+    private static func copyToPasteboard(_ text: String) -> Bool {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        return pasteboard.setString(text, forType: .string)
     }
 
     public func dismissOutcome() {
@@ -278,28 +337,66 @@ public final class DictationRuntime: ObservableObject {
     }
 
     private func handle(_ event: PushToTalkEvent) {
-        switch event {
-        case .pressed:
-            writeLastSessionDiagnostic("hotkey-pressed")
-            hotkeyHeld = true
-            let handoff = captureHandoff
-            beginTask = Task { [weak self] in
-                await handoff?.value
-                guard !Task.isCancelled else { return nil }
-                return await self?.beginAfterPermissions()
+        let step = hotkeyGesture.receiving(event)
+        hotkeyGesture = step.gesture
+        guard let command = step.command else { return }
+        if event == .pressed {
+            writeLastSessionDiagnostic(
+                "hotkey-pressed mode=\(dictationMode.rawValue) command=\(command)"
+            )
+        }
+        switch command {
+        case .begin:
+            beginHotkeyRecording()
+        case .finish:
+            finishHotkeyRecording()
+        }
+    }
+
+    private func beginHotkeyRecording() {
+        let startID = UUID()
+        let generation = recordingGeneration
+        let handoff = captureHandoff
+        let task = Task { [weak self] () -> UUID? in
+            await handoff?.value
+            guard
+                let self,
+                !Task.isCancelled,
+                recordingGeneration == generation
+            else { return nil }
+            let sessionID = await beginAfterPermissions()
+            guard let sessionID else {
+                resetHotkeyRecordingIfLatestStart(startID)
+                return nil
             }
-        case .released:
-            hotkeyHeld = false
-            // Bind release to its own press, including a release that arrives
-            // before microphone startup completes. Never stop a newer capture.
-            let pressedTask = beginTask
-            captureHandoff = Task { [weak self] in
-                guard let id = await pressedTask?.value, let self,
-                      let job = coordinator.enqueueRecording(sessionID: id) else { return }
-                Task { [weak self] in
-                    await job.value
-                    await self?.recordCompletionDiagnostic()
-                }
+            return sessionID
+        }
+        recordingStart = RecordingStart(id: startID, task: task)
+    }
+
+    private func resetHotkeyRecordingIfLatestStart(_ startID: UUID) {
+        guard recordingStart?.id == startID else { return }
+        recordingStart = nil
+        hotkeyGesture = HotkeyGesture(mode: dictationMode)
+    }
+
+    private func finishHotkeyRecording() {
+        guard let startedTask = recordingStart?.task else { return }
+        recordingStart = nil
+        let generation = recordingGeneration
+        captureHandoff = Task { [weak self] in
+            let startedSessionID = await startedTask.value
+            guard
+                let self,
+                recordingGeneration == generation,
+                let sessionID = startedSessionID,
+                let job = coordinator.enqueueRecording(sessionID: sessionID)
+            else { return }
+
+            Task { [weak self] in
+                let timings = await job.value
+                guard let self else { return }
+                await recordCompletionDiagnostic(timings)
             }
         }
     }
@@ -311,7 +408,7 @@ public final class DictationRuntime: ObservableObject {
         }
 
         refreshPermissions()
-        guard await microphoneIsAuthorized() else {
+        guard microphoneIsAuthorized() else {
             refreshPermissions()
             lastError = "Enable Microphone access in Settings before dictating."
             return nil
@@ -337,11 +434,13 @@ public final class DictationRuntime: ObservableObject {
     }
 
     private func finishRecording(sessionID: UUID? = nil) async {
-        await coordinator.endDictation(sessionID: sessionID)
-        await recordCompletionDiagnostic()
+        let timings = await coordinator.enqueueRecording(sessionID: sessionID)?.value
+        await recordCompletionDiagnostic(timings)
     }
 
-    private func recordCompletionDiagnostic() async {
+    private func recordCompletionDiagnostic(
+        _ timings: DictationSessionCoordinator.SessionTimings?
+    ) async {
         let diagnostic = await insertion.diagnosticSummary()
         let failure = coordinator.failureDiagnostic.map {
             " failure=\($0)"
@@ -349,6 +448,7 @@ public final class DictationRuntime: ObservableObject {
         writeLastSessionDiagnostic(
             "finished phase=\(coordinator.phase) insertion=\(diagnostic)"
                 + failure
+                + Self.sessionTimingDiagnostic(timings)
         )
         guard coordinator.phase == .needsRecovery else { return }
         UserDefaults.standard.set(
@@ -356,6 +456,27 @@ public final class DictationRuntime: ObservableObject {
             forKey: "lastInsertionDiagnostic"
         )
         lastError = Self.insertionFailureMessage(for: diagnostic)
+    }
+
+    private static func sessionTimingDiagnostic(
+        _ timings: DictationSessionCoordinator.SessionTimings?
+    ) -> String {
+        let audio = formattedSeconds(timings?.audioDuration)
+        let load = formattedDuration(timings?.modelLoadDuration)
+        let transcription = formattedDuration(timings?.transcriptionDuration)
+        return " audio=\(audio) load=\(load) transcribe=\(transcription)"
+    }
+
+    private static func formattedDuration(_ duration: Duration?) -> String {
+        guard let duration else { return "n/a" }
+        let components = duration.components
+        let seconds = Double(components.seconds) + Double(components.attoseconds) / 1e18
+        return formattedSeconds(seconds)
+    }
+
+    private static func formattedSeconds(_ seconds: Double?) -> String {
+        guard let seconds else { return "n/a" }
+        return String(format: "%.2fs", seconds)
     }
 
     private static func insertionFailureMessage(for diagnostic: String) -> String {
@@ -398,7 +519,7 @@ public final class DictationRuntime: ObservableObject {
         )
     }
 
-    private func microphoneIsAuthorized() async -> Bool {
+    private func microphoneIsAuthorized() -> Bool {
         if usesFixtureAudio {
             return true
         }
@@ -418,9 +539,7 @@ public final class DictationRuntime: ObservableObject {
             try? await Task.sleep(for: .milliseconds(750))
             guard let self else { return }
 
-            hotkeyHeld = true
             _ = await beginAfterPermissions()
-            hotkeyHeld = false
             if coordinator.phase == .recording {
                 await finishRecording()
             }
