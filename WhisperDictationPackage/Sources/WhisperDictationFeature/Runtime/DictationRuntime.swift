@@ -383,9 +383,6 @@ public final class DictationRuntime: ObservableObject {
     private func finishHotkeyRecording() {
         guard let startedTask = recordingStart?.task else { return }
         recordingStart = nil
-        writeLastSessionDiagnostic(
-            "hotkey-finish mode=\(dictationMode.rawValue) command=finish"
-        )
         let generation = recordingGeneration
         captureHandoff = Task { [weak self] in
             let startedSessionID = await startedTask.value
