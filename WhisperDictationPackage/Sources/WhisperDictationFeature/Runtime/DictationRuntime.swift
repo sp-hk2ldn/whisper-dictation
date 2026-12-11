@@ -271,7 +271,7 @@ public final class DictationRuntime: ObservableObject {
     }
 
     private func resetHotkeyRecording() {
-        hotkeyGesture.reset()
+        hotkeyGesture = HotkeyGesture(mode: dictationMode)
         recordingStart?.task.cancel()
         recordingStart = nil
     }
@@ -327,7 +327,9 @@ public final class DictationRuntime: ObservableObject {
     }
 
     private func handle(_ event: PushToTalkEvent) {
-        guard let command = hotkeyGesture.receive(event) else { return }
+        let step = hotkeyGesture.receiving(event)
+        hotkeyGesture = step.gesture
+        guard let command = step.command else { return }
         switch command {
         case .begin:
             beginHotkeyRecording()
@@ -356,7 +358,7 @@ public final class DictationRuntime: ObservableObject {
 
     private func resetGestureIfLatestStart(_ startID: UUID) {
         guard recordingStart?.id == startID else { return }
-        hotkeyGesture.reset()
+        hotkeyGesture = HotkeyGesture(mode: dictationMode)
     }
 
     private func finishHotkeyRecording() {

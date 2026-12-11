@@ -31,33 +31,39 @@ struct HotkeyGesture {
     }
 
     private let mode: DictationMode
-    private var state: State = .idle
+    private let state: State
 
     init(mode: DictationMode) {
-        self.mode = mode
+        self.init(mode: mode, state: .idle)
     }
 
-    mutating func receive(_ event: PushToTalkEvent) -> Command? {
+    private init(mode: DictationMode, state: State) {
+        self.mode = mode
+        self.state = state
+    }
+
+    func receiving(_ event: PushToTalkEvent) -> HotkeyGestureStep {
         switch (mode, event) {
         case (.pushToTalk, .pressed):
-            return .begin
+            return HotkeyGestureStep(gesture: self, command: .begin)
         case (.pushToTalk, .released):
-            return .finish
+            return HotkeyGestureStep(gesture: self, command: .finish)
         case (.tapToToggle, .released):
-            return nil
+            return HotkeyGestureStep(gesture: self, command: nil)
         case (.tapToToggle, .pressed):
             break
         }
 
         guard state == .idle else {
-            reset()
-            return .finish
+            let gesture = HotkeyGesture(mode: mode)
+            return HotkeyGestureStep(gesture: gesture, command: .finish)
         }
-        state = .recording
-        return .begin
+        let gesture = HotkeyGesture(mode: mode, state: .recording)
+        return HotkeyGestureStep(gesture: gesture, command: .begin)
     }
+}
 
-    mutating func reset() {
-        state = .idle
-    }
+struct HotkeyGestureStep {
+    let gesture: HotkeyGesture
+    let command: HotkeyGesture.Command?
 }

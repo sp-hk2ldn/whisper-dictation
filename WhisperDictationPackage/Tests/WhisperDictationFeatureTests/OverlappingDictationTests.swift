@@ -77,11 +77,13 @@ struct OverlappingDictationTests {
     @Test
     func tapToToggleRecordsDuringInsertionAndPreservesOrder() async throws {
         let rig = OverlapRig()
-        var gesture = HotkeyGesture(mode: .tapToToggle)
+        let gesture = HotkeyGesture(mode: .tapToToggle)
 
-        try #require(Self.tap(&gesture) == .begin)
+        let firstBegin = Self.tap(gesture)
+        try #require(firstBegin.command == .begin)
         let firstID = try #require(await rig.coordinator.beginDictation())
-        try #require(Self.tap(&gesture) == .finish)
+        let firstFinish = Self.tap(firstBegin.gesture)
+        try #require(firstFinish.command == .finish)
         let firstJob = try #require(rig.coordinator.enqueueRecording(sessionID: firstID))
         await rig.inserter.entered.wait()
 
@@ -89,10 +91,12 @@ struct OverlappingDictationTests {
         let recordingPhase: DictationSessionCoordinator.Phase
         let secondJob: Task<DictationSessionCoordinator.SessionTimings?, Never>
         do {
-            try #require(Self.tap(&gesture) == .begin)
+            let secondBegin = Self.tap(firstFinish.gesture)
+            try #require(secondBegin.command == .begin)
             secondID = try #require(await rig.coordinator.beginDictation())
             recordingPhase = rig.coordinator.phase
-            try #require(Self.tap(&gesture) == .finish)
+            let secondFinish = Self.tap(secondBegin.gesture)
+            try #require(secondFinish.command == .finish)
             secondJob = try #require(rig.coordinator.enqueueRecording(sessionID: secondID))
         } catch {
             await rig.inserter.proceed.open()
@@ -118,10 +122,10 @@ struct OverlappingDictationTests {
         #expect(actual == expected)
     }
 
-    private static func tap(_ gesture: inout HotkeyGesture) -> HotkeyGesture.Command? {
-        let command = gesture.receive(.pressed)
-        _ = gesture.receive(.released)
-        return command
+    private static func tap(_ gesture: HotkeyGesture) -> HotkeyGestureStep {
+        let press = gesture.receiving(.pressed)
+        let release = press.gesture.receiving(.released)
+        return HotkeyGestureStep(gesture: release.gesture, command: press.command)
     }
 
     @Test func cancellationDiscardsQueuedAudioAndAllowsFreshCapture() async {

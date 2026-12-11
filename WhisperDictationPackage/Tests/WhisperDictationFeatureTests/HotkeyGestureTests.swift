@@ -25,22 +25,26 @@ struct HotkeyGestureTests {
             .pressed, .released,
             .pressed, .released,
         ]
-        let commands = events.map { gesture.receive($0) }
+        var commands: [HotkeyGesture.Command?] = []
+        for event in events {
+            let step = gesture.receiving(event)
+            gesture = step.gesture
+            commands.append(step.command)
+        }
 
         #expect(commands == expectedCommands)
     }
 
     @Test
-    func tapBeginsRecordingAfterReset() throws {
-        var gesture = HotkeyGesture(mode: .tapToToggle)
+    func freshGestureBeginsRecordingAfterPreviousBegin() throws {
+        let gesture = HotkeyGesture(mode: .tapToToggle)
         let expectedCommand = HotkeyGesture.Command.begin
-        let firstCommand = gesture.receive(.pressed)
-        try #require(firstCommand == expectedCommand)
-        _ = gesture.receive(.released)
+        let firstStep = gesture.receiving(.pressed)
+        try #require(firstStep.command == expectedCommand)
 
-        gesture.reset()
-        let nextCommand = gesture.receive(.pressed)
+        let freshGesture = HotkeyGesture(mode: .tapToToggle)
+        let nextStep = freshGesture.receiving(.pressed)
 
-        #expect(nextCommand == expectedCommand)
+        #expect(nextStep.command == expectedCommand)
     }
 }
